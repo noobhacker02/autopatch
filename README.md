@@ -53,7 +53,7 @@ autopatch fix --no-ai              # stages and verifies fixes on a copy; prints
 autopatch fix --no-ai --promote    # applies what passed to a new branch autopatch/<timestamp>
 ```
 
-`scan` exits 2 if it found anything and 0 if not. `fix` exits 3 if an urgent finding could not be staged.
+`scan` exits 2 if it found anything and 0 if not. `fix` exits 3 if an urgent finding could not be staged, and 4 if `--promote` failed (the repo is restored to your original branch).
 The report path is printed at the end (it lives in your OS temp folder).
 
 Example, from a throwaway project with `lodash@4.17.15` and `minimist@1.2.0` (run on Windows 11, Node 22):
@@ -88,8 +88,10 @@ severity, or critical severity.
   `fix` without `--promote` doesn't either (checked: after a staged run, `package.json` and git state were
   unchanged).
 - **Promote means a new git branch.** `--promote` refuses to run if your working tree is dirty. It creates
-  `autopatch/<timestamp>`, re-applies the accepted changes, re-runs your checks, then commits. If the project is
-  not a git repo it applies in place with a backup, and restores the backup if checks fail.
+  `autopatch/<timestamp>-<id>`, copies the `package.json` and lockfile that the gate tested (then `npm ci`, with
+  scripts off), re-runs your checks, then commits. If any git step, install or check fails, your original branch is
+  restored, the autopatch branch is deleted and the exit code is 4. If the project is not a git repo it applies in
+  place with a backup, and restores the backup if checks fail.
 - **Baseline first.** Checks that already fail before the change don't block it; only new failures do.
 - **Release inspection.** Before installing a fix, the old and new package tarballs are diffed for new
   install scripts and for code-execution-next-to-remote-fetch patterns.

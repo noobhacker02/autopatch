@@ -186,11 +186,11 @@ export const nextjsAdapter = {
 
   hotfixHint() { return 'a guard in the route handler (app/**/route.js), a server component, or middleware.js that checks the caller before it reaches the vulnerable package; keep the package itself untouched'; },
 
-  async promote(ctx, actions) {
+  async promote(ctx, actions, opts) {
     const dir = ctx.cfg.projectDir;
     const isGit = sh('git', ['rev-parse', '--is-inside-work-tree'], { cwd: dir }).out.trim() === 'true';
     const orig = isGit ? sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir }).out.trim() : null;
-    const r = await npmAdapter.promote(ctx, actions);
+    const r = await npmAdapter.promote(ctx, actions, opts);
     if (isGit && sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir }).out.trim() === orig && !r.ok) return r;
     let ok = r.ok, details = r.details;
     if (ok) {

@@ -137,8 +137,8 @@ export async function run({ cfg, adapter, mode = 'scan', approve = [], workDir, 
   let promotion = null;
   if (mode === 'promote' && accepted.length) {
     log.info(`promoting ${accepted.length} action(s) to the project...`);
-    promotion = await adapter.promote(ctx, accepted);
-    log.info(`promotion: ${promotion.ok ? 'done' : 'FAILED (rolled back)'} ${promotion.details || ''}`);
+    promotion = await adapter.promote(ctx, accepted, { stagingDir: cur });
+    log.info(`promotion: ${promotion.ok ? 'done' : 'FAILED'} ${promotion.details || ''}`);
   }
   return { mode, findings, accepted, promotion, finalStaging: cur };
 }

@@ -119,3 +119,63 @@ function pkgDir2(files) {
   for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), c); }
   return d;
 }
+
+// ---- 4. promote: check every git step, roll back, use the tested lockfile ----------------------------------------
+const gitIn = (dir, ...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' });
+
+function gitProject() {
+  const dir = tmp('ap-promote-');
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'proj', version: '0.9.0', scripts: { test: 'node -e 0' } }));
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.writeFileSync(path.join(dir, 'src/a.js'), 'module.exports = 1;\n');
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n');
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  gitIn(dir, 'add', '-A');
+  gitIn(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+  return dir;
+}
+const filesAction = { kind: 'files', finding: 'GHSA-x', files: { 'src/b.js': 'module.exports = 2;\n' } };
+function withEnv(env, fn) {
+  const old = {};
+  for (const k of Object.keys(env)) { old[k] = process.env[k]; if (env[k] === null) delete process.env[k]; else process.env[k] = env[k]; }
+  return Promise.resolve(fn()).finally(() => { for (const k of Object.keys(old)) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; } });
+}
+const noIdentity = { GIT_CONFIG_GLOBAL: path.join(os.tmpdir(), 'nonexistent-gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: null, GIT_AUTHOR_EMAIL: null, GIT_COMMITTER_NAME: null, GIT_COMMITTER_EMAIL: null, EMAIL: null };
+const identity = { ...noIdentity, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+const branches = (dir) => gitIn(dir, 'branch', '--format=%(refname:short)').stdout.trim().split('\n');
+
+test('promote: a failed git commit is reported as failure and the repo is restored to the original branch, clean', async () => {
+  const dir = gitProject();
+  gitIn(dir, 'config', 'user.useConfigOnly', 'true');
+  const r = await withEnv(noIdentity, () => npmAdapter.promote({ cfg: { ...DEFAULTS, projectDir: dir }, workDir: tmp(), log: { info() {} } }, [filesAction]));
+  assert.equal(r.ok, false, r.details);
+  assert.equal(gitIn(dir, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim(), 'main');
+  assert.equal(gitIn(dir, 'status', '--porcelain').stdout.trim(), '');
+  assert.deepEqual(branches(dir), ['main']);
+  assert.equal(fs.existsSync(path.join(dir, 'src/b.js')), false);
+});
+
+test('promote: a failed apply rolls back to the original branch (no dirty autopatch branch left behind)', async () => {
+  const dir = gitProject();
+  const bad = { kind: 'update', pkg: 'nope', version: '1.0.0', tarball: path.join(dir, 'does-not-exist.tgz'), finding: 'GHSA-x' };
+  const r = await withEnv(identity, () => npmAdapter.promote({ cfg: { ...DEFAULTS, projectDir: dir }, workDir: tmp(), log: { info() {} } }, [bad]));
+  assert.equal(r.ok, false);
+  assert.equal(gitIn(dir, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim(), 'main');
+  assert.equal(gitIn(dir, 'status', '--porcelain').stdout.trim(), '');
+  assert.deepEqual(branches(dir), ['main']);
+});
+
+test('promote: ships the TESTED package.json + lockfile from staging instead of re-resolving', async () => {
+  const dir = gitProject();
+  const staging = tmp('ap-staged-');
+  fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ name: 'proj', version: '1.0.0', scripts: { test: 'node -e 0' } }));
+  const lock = { name: 'proj', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'proj', version: '1.0.0' } } };
+  fs.writeFileSync(path.join(staging, 'package-lock.json'), JSON.stringify(lock, null, 2));
+  const r = await withEnv(identity, () => npmAdapter.promote({ cfg: { ...DEFAULTS, projectDir: dir }, workDir: tmp(), log: { info() {} } }, [filesAction], { stagingDir: staging }));
+  assert.equal(r.ok, true, r.details);
+  const br = branches(dir).find((b) => b.startsWith('autopatch/'));
+  assert.ok(br);
+  assert.deepEqual(JSON.parse(gitIn(dir, 'show', `${br}:package-lock.json`).stdout), lock);
+  assert.equal(JSON.parse(gitIn(dir, 'show', `${br}:package.json`).stdout).version, '1.0.0');
+  assert.ok(gitIn(dir, 'show', `${br}:src/b.js`).stdout.includes('2'));
+});

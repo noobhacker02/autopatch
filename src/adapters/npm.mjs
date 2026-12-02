@@ -2,6 +2,7 @@
 // files; checks are the project's own tests plus a re-audit; promotion lands on a new git branch.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import semver from 'semver';
 import { sh, copyTree, listFiles } from '../util.mjs';
 import { osvRecord, kevSet, localOsv, cvssFromVector } from '../feeds.mjs';
@@ -208,25 +209,61 @@ export const npmAdapter = {
 
   logTail(ctx) { return ctx.lastOutput || ''; },
 
-  async promote(ctx, actions) {
+  // opts.stagingDir: the last accepted staging copy. Its package.json + lockfile are what the gate TESTED, so they are
+  // shipped as-is (npm ci) instead of re-resolving. Local-tarball updates keep the old replay (their file: path is relative).
+  async promote(ctx, actions, { stagingDir } = {}) {
     const dir = ctx.cfg.projectDir;
-    const isGit = sh('git', ['rev-parse', '--is-inside-work-tree'], { cwd: dir }).out.trim() === 'true';
-    if (isGit) {
-      if (sh('git', ['status', '--porcelain'], { cwd: dir }).out.trim()) return { ok: false, details: 'working tree has uncommitted changes; commit or stash first' };
-      const branch = `autopatch/${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
-      sh('git', ['checkout', '-b', branch], { cwd: dir });
-      for (const a of actions) { const r = await npmAdapter.applyAction(ctx, dir, a); if (!r.ok) return { ok: false, details: `apply failed on ${branch}: ${r.log?.slice(-300)}` }; }
+    const git = (...a) => sh('git', a, { cwd: dir });
+    const replay = async () => {
+      const tested = stagingDir && fs.existsSync(path.join(stagingDir, 'package.json')) && !actions.some((a) => a.kind === 'update' && a.tarball);
+      if (!tested) {
+        for (const a of actions) { const r = await npmAdapter.applyAction(ctx, dir, a); if (!r.ok) return { ok: false, log: r.log }; }
+        return { ok: true };
+      }
+      for (const f of ['package.json', 'package-lock.json']) if (fs.existsSync(path.join(stagingDir, f))) fs.copyFileSync(path.join(stagingDir, f), path.join(dir, f));
+      const i = sh('npm', [fs.existsSync(path.join(dir, 'package-lock.json')) ? 'ci' : 'install', ...installFlags(ctx.cfg)], { cwd: dir, timeout: 15 * 60e3 });
+      if (i.code !== 0) return { ok: false, log: i.out + i.err };
+      for (const a of actions.filter((a) => a.kind === 'files')) { const r = await npmAdapter.applyAction(ctx, dir, a); if (!r.ok) return { ok: false, log: r.log }; }
+      return { ok: true };
+    };
+    const verify = async () => {
       const checks = await npmAdapter.checks(ctx, dir, {});
-      if (!checks.every((c) => c.pass)) return { ok: false, details: `checks failed on ${branch}: ${checks.filter((c) => !c.pass).map((c) => c.name).join(', ')}` };
-      sh('git', ['add', '-A'], { cwd: dir });
-      sh('git', ['commit', '-qm', `autopatch: ${actions.map((a) => (a.kind === 'update' ? `${a.pkg}@${a.version}` : `fix for ${a.finding}`)).join(', ')}`], { cwd: dir });
+      return checks.every((c) => c.pass) ? null : checks.filter((c) => !c.pass).map((c) => c.name).join(', ');
+    };
+    if (git('rev-parse', '--is-inside-work-tree').out.trim() === 'true') {
+      if (git('status', '--porcelain').out.trim()) return { ok: false, details: 'working tree has uncommitted changes; commit or stash first' };
+      const origRef = git('rev-parse', '--abbrev-ref', 'HEAD').out.trim();
+      const origSha = git('rev-parse', 'HEAD').out.trim();
+      if (!origSha) return { ok: false, details: 'could not read HEAD (repository has no commits?)' };
+      const branch = `autopatch/${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${crypto.randomBytes(2).toString('hex')}`;
+      const co = git('checkout', '-b', branch);
+      if (co.code !== 0) return { ok: false, details: `could not create branch ${branch}: ${(co.err || co.out).slice(-200)}` };
+      const fail = (why) => {
+        // restore: discard everything on the autopatch branch, return to where we started, delete the branch
+        git('reset', '--hard', origSha);
+        git('clean', '-fd');
+        const back = git('checkout', '-f', origRef === 'HEAD' ? origSha : origRef);
+        const del = git('branch', '-D', branch);
+        const ok = back.code === 0 && del.code === 0;
+        return { ok: false, details: `${why}; ${ok ? `rolled back to ${origRef}` : `ROLLBACK INCOMPLETE, check the repository state (was on ${origRef}, branch ${branch})`}` };
+      };
+      const r = await replay();
+      if (!r.ok) return fail(`apply failed on ${branch}: ${r.log?.slice(-300)}`);
+      const bad = await verify();
+      if (bad) return fail(`checks failed on ${branch}: ${bad}`);
+      const add = git('add', '-A');
+      if (add.code !== 0) return fail(`git add failed: ${(add.err || add.out).slice(-200)}`);
+      const cm = git('commit', '-qm', `autopatch: ${actions.map((a) => (a.kind === 'update' ? `${a.pkg}@${a.version}` : `fix for ${a.finding}`)).join(', ')}`);
+      if (cm.code !== 0) return fail(`git commit failed: ${(cm.err || cm.out).slice(-200)}`);
       return { ok: true, details: `committed on new branch ${branch}; open a PR from it` };
     }
     const backup = path.join(ctx.workDir, 'project-backup');
     copyTree(dir, backup, { skip: ['.git'] });
-    for (const a of actions) await npmAdapter.applyAction(ctx, dir, a);
-    const checks = await npmAdapter.checks(ctx, dir, {});
-    if (!checks.every((c) => c.pass)) { copyTree(backup, dir, { skip: [] }); return { ok: false, details: 'checks failed after promotion; restored backup' }; }
+    const restore = (why) => { copyTree(backup, dir, { skip: [] }); return { ok: false, details: `${why}; restored backup` }; };
+    const r = await replay();
+    if (!r.ok) return restore(`apply failed: ${r.log?.slice(-300)}`);
+    const bad = await verify();
+    if (bad) return restore(`checks failed after promotion: ${bad}`);
     return { ok: true, details: `applied in place (backup at ${backup})` };
   },
 };

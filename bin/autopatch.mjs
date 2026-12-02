@@ -70,6 +70,7 @@ async function main() {
   console.log(fs.readFileSync(report, 'utf8'));
   console.error(`\nreport: ${report}`);
   const bad = result.findings.some((f) => f.policy.lane === 'urgent' && f.status !== 'ready');
+  if (result.promotion && !result.promotion.ok) { console.error(`promotion FAILED: ${result.promotion.details || ''}`); process.exit(4); }
   process.exit(mode === 'scan' ? (result.findings.length ? 2 : 0) : bad ? 3 : 0);
 }
 
