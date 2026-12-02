@@ -289,3 +289,21 @@ test('promote: a file-only change does not run npm ci when the tested manifest +
   const r = await withEnv(identity, () => npmAdapter.promote({ cfg: { ...DEFAULTS, projectDir: dir }, workDir: tmp(), log: { info() {} } }, [filesAction], { stagingDir: staging }));
   assert.equal(r.ok, true, r.details);
 });
+
+import { relabelGitDiff } from '../src/util.mjs';
+
+test('git-diff fallback only relabels the real file header, not in-hunk lines starting with "+++ "', () => {
+  const raw = 'diff --git a/tmp/x b/tmp/y\nindex 1..2 100644\n--- a/tmp/x\n+++ b/tmp/y\n@@ -1 +1,2 @@\n x\n++++ b/evil; eval(x)\n+++ b/also\n--- a/inner\n';
+  const out = relabelGitDiff(raw, 'src/f.js');
+  assert.match(out, /^--- a\/src\/f\.js$/m);
+  assert.match(out, /^\+\+\+ b\/src\/f\.js$/m);
+  assert.ok(out.includes('\n++++ b/evil; eval(x)\n'));
+  assert.ok(out.includes('\n+++ b/also\n'));
+  assert.ok(out.includes('\n--- a/inner\n'));
+});
+
+test('protected defaults cover .envrc and (on Windows) are case-insensitive', () => {
+  const prot = (f) => DEFAULTS.protectedPaths.some((g) => matchGlob(f, g));
+  for (const f of ['src/.envrc', '.envrc', 'src/.env.production', 'src/.env']) assert.ok(prot(f), f);
+  if (process.platform === 'win32') for (const f of ['src/.ENV', 'SRC/A.SPEC.JS', 'src/__Tests__/a.js']) assert.ok(prot(f), f);
+});

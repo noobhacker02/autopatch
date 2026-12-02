@@ -7,7 +7,7 @@ export const DEFAULTS = {
   // Where the AI may create or edit files (site-owned code). Everything else is off limits.
   ownedPaths: ['src/**'],
   // Never editable by the AI, whatever ownedPaths says.
-  protectedPaths: ['package.json', 'package-lock.json', 'test/**', 'tests/**', '**/*.test.*', '**/*.spec.*', '**/__tests__/**', '.github/**', '**/.env', '**/.env.*'],
+  protectedPaths: ['package.json', 'package-lock.json', 'test/**', 'tests/**', '**/*.test.*', '**/*.spec.*', '**/__tests__/**', '.github/**', '**/.env*'],
   // (a protectedPaths list in the project config or overrides is ADDED to these, never a replacement)
   ai: { enabled: true, provider: 'claude-cli', model: 'haiku', maxTurns: 40 },
   policy: {

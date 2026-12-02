@@ -115,7 +115,7 @@ export function matchGlob(file, pattern) {
     else if (pattern[i] === '*') re += '[^/]*';
     else re += escapeRe(pattern[i]);
   }
-  return new RegExp('^' + re + '$').test(file);
+  return new RegExp('^' + re + '$', process.platform === 'win32' ? 'i' : '').test(file); // Windows paths are case-insensitive
 }
 const escapeRe = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 
@@ -130,6 +130,16 @@ export function changedFiles(a, b, opts) {
   return out.sort((x, y) => x.file.localeCompare(y.file));
 }
 
+/** Rewrite the file labels of a `git diff --no-index` output. Only the header block (before the first hunk) is touched. */
+export function relabelGitDiff(out, f) {
+  let inHunk = false;
+  return out.split('\n').map((l) => {
+    if (!inHunk && l.startsWith('@@')) inHunk = true;
+    if (inHunk) return l;
+    return l.startsWith('--- ') ? `--- a/${f}` : l.startsWith('+++ ') ? `+++ b/${f}` : l;
+  }).join('\n');
+}
+
 let hasDiff;
 export function unifiedDiff(a, b, files) {
   const nul = process.platform === 'win32' ? 'NUL' : '/dev/null';
@@ -139,7 +149,7 @@ export function unifiedDiff(a, b, files) {
     if (hasDiff) return sh('diff', ['-u', '--label', `a/${f}`, '--label', `b/${f}`, pa || '/dev/null', pb || '/dev/null']).out;
     // no `diff` on PATH (plain Windows): git can diff two paths outside a repository
     const g = sh('git', ['diff', '--no-index', '--no-color', '--', pa || nul, pb || nul]);
-    return g.out.replace(/^(---|\+\+\+) .*$/gm, (m, k) => `${k} ${k === '---' ? 'a' : 'b'}/${f}`);
+    return relabelGitDiff(g.out, f);
   }).join('');
 }
 
