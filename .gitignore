@@ -1,0 +1,6 @@
+node_modules/
+.autopatch/
+*.log
+.DS_Store
+# temporary lab scratch
+lab/**/node_modules/
