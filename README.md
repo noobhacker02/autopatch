@@ -1,5 +1,9 @@
 # autopatch
 
+[![CI](https://github.com/noobhacker02/autopatch/actions/workflows/ci.yml/badge.svg)](https://github.com/noobhacker02/autopatch/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen)
+
 **Security updates for your npm app, staged on a copy, checked by your own tests, and shipped only when you say so.**
 
 autopatch reads security advisories for the dependencies you actually use. For each one it picks the smallest
