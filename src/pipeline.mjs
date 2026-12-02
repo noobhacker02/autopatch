@@ -14,6 +14,13 @@ import { changedFiles, unifiedDiff, matchGlob, copyTree } from './util.mjs';
 
 const DIFF_IGNORE = ['node_modules', '.git', '.next', '.autopatch', 'debug.log'];
 
+// --approve takes <id|pkg>:<token>. The token hashes the finding, target version and the staged AI diff, so an approval only
+// covers what the reviewer saw (a rerun that fetches another release or regenerates a different patch needs a new approval).
+export function approvalToken(f) {
+  return sha256(JSON.stringify([f.id, f.pkg, f.fix?.version ?? null, f.fix?.tarball ?? null, f.aiDiff || ''])).slice(0, 12);
+}
+export const isApproved = (f, approve) => approve.some((a) => a === `${f.id}:${approvalToken(f)}` || a === `${f.pkg}:${approvalToken(f)}`);
+
 export function findingKeys(f) { return [...new Set([f.id, ...(f.ids || []), f.pkg, ...(f.aliases || [])].filter(Boolean))]; }
 
 function allowed(cfg, file) {
@@ -123,9 +130,9 @@ export async function run({ cfg, adapter, mode = 'scan', approve = [], workDir, 
       if (!actions.length) { done('NOT STAGED: nothing changed', { status: 'failed' }); continue; }
       // Major upgrades always wait for a human, even when every check passes (the Next.js run once jumped 14 -> 15).
       const needsHuman = f.sensitive?.humanApprovalRequired || f.fix?.major;
-      const approved = approve.includes(f.id) || approve.includes(f.pkg);
+      const approved = isApproved(f, approve);
       if (needsHuman && !approved) {
-        done(`STAGED, NEEDS HUMAN APPROVAL: ${[...(f.sensitive?.reasons || []), f.fix?.major ? `major upgrade ${f.installed} -> ${f.fix.version}${f.ai ? ' with AI code changes' : ''}` : null].filter(Boolean).join('; ')} (rerun with --approve ${f.id})`, { status: 'needs-approval', actions });
+        done(`STAGED, NEEDS HUMAN APPROVAL: ${[...(f.sensitive?.reasons || []), f.fix?.major ? `major upgrade ${f.installed} -> ${f.fix.version}${f.ai ? ' with AI code changes' : ''}` : null].filter(Boolean).join('; ')} (after reviewing the staged change, rerun with --approve ${f.id}:${approvalToken(f)})`, { status: 'needs-approval', actions });
         continue; // not carried forward until approved
       }
       accepted.push(...actions);

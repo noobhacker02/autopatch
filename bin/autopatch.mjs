@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // autopatch: watch advisories for your project, stage verified fixes, ship them only when you say so.
 //   autopatch scan    [--project <dir>]                         report what affects you (changes nothing)
-//   autopatch fix     [--project <dir>] [--model haiku|sonnet] [--no-ai] [--approve <id,...>] [--promote]
+//   autopatch fix     [--project <dir>] [--model haiku|sonnet] [--no-ai] [--approve <id>:<token>,...] [--promote]
 //                                                               stage fixes on copies; --promote applies them
 //   autopatch check   --project <dir> --dir <staging> [--finding <id>] [--known <file>]   (used by the AI step)
 //   autopatch init    [--project <dir>] --adapter npm|nextjs|wordpress

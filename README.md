@@ -75,7 +75,7 @@ Applied: committed on new branch autopatch/2026-12-02-07-25; open a PR from it
 | Update breaks your code | AI **repair** on staging, limited to `ownedPaths`; if checks then pass: STAGED |
 | No fixed version exists | AI **hotfix**: a guard in your own code (needs AI enabled; otherwise NEEDS HUMAN) |
 | The fix release adds install scripts, or download-and-run code | **HELD**, never installed |
-| Major upgrade, or the AI touched keys, secrets, env, users/roles, eval or remote calls | **NEEDS HUMAN APPROVAL** (`--approve <id>`) |
+| Major upgrade, or the AI touched keys, secrets, env, users/roles, eval or remote calls | **NEEDS HUMAN APPROVAL** (`--approve <id>:<token>`; the report prints the exact value) |
 | Routine fix released less than `cooldownDays` ago | **HELD** until it ages |
 | Checks still failing | **NOT STAGED**; still vulnerable; reported |
 
@@ -126,7 +126,11 @@ result is still used.
 | `sensitive.extraPatterns` | `[]` | Extra regexes that force human approval for AI changes |
 | `feeds.local` | `[]` | Local OSV JSON files, for private packages |
 
-CLI flags: `--project <dir>`, `--model <alias>`, `--no-ai`, `--approve <id,...>`, `--promote`, `--work <dir>`,
+`--approve` is bound to what you reviewed: the token is a hash of the finding, the target version and the staged AI diff.
+A bare id no longer approves, and if a rerun fetches a different release or the AI writes a different patch, the token
+changes and the item waits for review again.
+
+CLI flags: `--project <dir>`, `--model <alias>`, `--no-ai`, `--approve <id>:<token>,...`, `--promote`, `--work <dir>`,
 `--verbose`.
 
 ## Limitations

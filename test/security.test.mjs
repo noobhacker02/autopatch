@@ -226,3 +226,19 @@ test('default protected paths cover spec files, __tests__ and .env at any depth 
   assert.ok(matchGlob('y.js', '**/y.js'));
   assert.ok(!matchGlob('xy.js', '**/y.js'));
 });
+
+// ---- 7. --approve is bound to what was reviewed -------------------------------------------------------------------
+import { approvalToken, isApproved } from '../src/pipeline.mjs';
+
+test('--approve needs the token of the reviewed diff + version; a bare id or a stale token does not approve', () => {
+  const f = { id: 'GHSA-aaaa', pkg: 'lodash', fix: { version: '4.17.21' }, aiDiff: '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n' };
+  const t = approvalToken(f);
+  assert.match(t, /^[0-9a-f]{12}$/);
+  assert.equal(isApproved(f, [`${f.id}:${t}`]), true);
+  assert.equal(isApproved(f, [`${f.pkg}:${t}`]), true);
+  assert.equal(isApproved(f, [f.id]), false, 'bare id must not approve');
+  assert.equal(isApproved(f, [f.pkg]), false, 'bare package name must not approve');
+  assert.equal(isApproved({ ...f, aiDiff: f.aiDiff + '+eval(x)\n' }, [`${f.id}:${t}`]), false, 'different diff');
+  assert.equal(isApproved({ ...f, fix: { version: '4.17.22' } }, [`${f.id}:${t}`]), false, 'different version');
+  assert.equal(isApproved({ ...f, id: 'GHSA-bbbb' }, [`GHSA-aaaa:${t}`]), false, 'different finding');
+});
