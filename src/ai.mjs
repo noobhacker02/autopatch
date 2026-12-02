@@ -43,9 +43,9 @@ Assume attackers will try variants (encodings, case changes, other parameters, l
 ${rules(cfg, checkCmd)}`;
 }
 
-export function runAgent({ cfg, cwd, prompt, extraTools = [] }) {
+export function runAgent({ cfg, cwd, prompt, checkCmd, extraTools = [] }) {
   if (cfg.ai.provider !== 'claude-cli') throw new Error(`AI provider ${cfg.ai.provider} cannot run tool-using repair/hotfix jobs`);
-  const tools = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash(bash .autopatch/check.sh)', ...extraTools].join(',');
+  const tools = ['Read', 'Edit', 'Write', 'Glob', 'Grep', `Bash(${checkCmd})`, ...extraTools].join(',');
   const r = sh('claude', ['-p', '--output-format', 'json', '--model', cfg.ai.model, '--max-turns', String(cfg.ai.maxTurns),
     '--allowedTools', tools, '--disallowedTools', 'WebFetch,WebSearch'], { cwd, input: prompt, timeout: 30 * 60e3 });
   let j = {};

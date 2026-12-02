@@ -2,6 +2,7 @@
 //   -> [AI repair | AI hotfix, on staging, owned files only] -> gate -> sensitive-change review -> staged result
 //   -> (only with --promote) replay accepted actions on the real project.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decideLane, sevRank } from './policy.mjs';
@@ -19,13 +20,35 @@ function allowed(cfg, file) {
   return cfg.ownedPaths.some((g) => matchGlob(file, g)) && !cfg.protectedPaths.some((g) => matchGlob(file, g));
 }
 
-function writeCheckScript(ctx, dir, f, known) {
-  fs.mkdirSync(path.join(dir, '.autopatch'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.autopatch/known.json'), JSON.stringify(known));
-  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'autopatch.mjs').replace(/\\/g, '/');
-  fs.writeFileSync(path.join(dir, '.autopatch/check.sh'),
-    `#!/bin/bash\n# Runs this staging copy's checks (pages, flows, tests, exploit probes, integrity).\nexec node "${bin}" check --project "${ctx.cfg.projectDir.replace(/\\/g, '/')}" --dir "$(pwd)" --finding ${JSON.stringify(f.id)} --known .autopatch/known.json\n`);
-  return 'bash .autopatch/check.sh';
+// Single-quote one string for bash: nothing inside is ever expanded.
+export const shq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const fwd = (p) => String(p).replace(/\\/g, '/');
+
+// The check script and its known-failures file live in <workDir>/checks, OUTSIDE the staging copy the AI can write to,
+// are made read-only, and are hashed so the pipeline can prove the AI did not change them (verifyCheckScript).
+export function writeCheckScript(ctx, dir, f, known, { bin } = {}) {
+  const checksDir = path.join(ctx.workDir, 'checks');
+  fs.mkdirSync(checksDir, { recursive: true });
+  const stem = `${path.basename(dir)}-${crypto.randomBytes(4).toString('hex')}`;
+  const knownFile = path.join(checksDir, `${stem}.known.json`);
+  fs.writeFileSync(knownFile, JSON.stringify(known));
+  bin ||= path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'autopatch.mjs');
+  const file = path.join(checksDir, `${stem}.sh`);
+  const body = `#!/bin/bash
+# Runs this staging copy's checks (pages, flows, tests, exploit probes, integrity).
+exec node ${shq(fwd(bin))} check --project ${shq(fwd(ctx.cfg.projectDir))} --dir ${shq(fwd(dir))} --finding ${shq(f.id)} --known ${shq(fwd(knownFile))}
+`;
+  fs.writeFileSync(file, body);
+  fs.chmodSync(file, 0o444);
+  fs.chmodSync(knownFile, 0o444);
+  return { cmd: `bash ${shq(fwd(file))}`, file, sha: sha256(body), knownFile, knownSha: sha256(JSON.stringify(known)) };
+}
+
+const sha256 = (t) => crypto.createHash('sha256').update(t).digest('hex');
+
+/** True only if the script and known-failures file are byte-identical to what the pipeline wrote. */
+export function verifyCheckScript(cs) {
+  try { return sha256(fs.readFileSync(cs.file, 'utf8')) === cs.sha && sha256(fs.readFileSync(cs.knownFile, 'utf8')) === cs.knownSha; } catch { return false; }
 }
 
 export async function run({ cfg, adapter, mode = 'scan', approve = [], workDir, log }) {
@@ -74,15 +97,17 @@ export async function run({ cfg, adapter, mode = 'scan', approve = [], workDir, 
       if ((!f.fix || !gate.pass) && cfg.ai.enabled) {
         const ignore = [...DIFF_IGNORE, ...(adapter.diffIgnore || [])]; // e.g. WordPress: the SQLite DB the checks write to
         copyTree(next, preAi, { skip: ignore });
-        const checkCmd = writeCheckScript(ctx, next, f, known);
+        const check = writeCheckScript(ctx, next, f, known);
+        const checkCmd = check.cmd;
         const kind = f.fix ? 'repair' : 'hotfix';
         const prompt = kind === 'repair'
           ? repairPrompt({ cfg, finding: f, failing: gate.newFailures, logTail: adapter.logTail?.(ctx, next), notes, checkCmd })
           : hotfixPrompt({ cfg, finding: f, checkCmd, hint: adapter.hotfixHint?.(ctx, f) });
         log.info(`  AI ${kind} (${cfg.ai.model}) on staging...`);
-        f.ai = { kind, ...runAgent({ cfg, cwd: next, prompt }) };
+        f.ai = { kind, ...runAgent({ cfg, cwd: next, prompt, checkCmd }) };
         log.info(`  AI ${kind}: $${f.ai.costUsd ?? '?'}, ${f.ai.turns ?? '?'} turns`);
         fs.rmSync(path.join(next, '.autopatch'), { recursive: true, force: true });
+        if (!verifyCheckScript(check)) { done('FAILED: the AI modified the gate check script; discarded', { status: 'failed' }); await adapter.stop(ctx); continue; }
         const changed = changedFiles(preAi, next, { ignore });
         const forbidden = changed.filter((c) => !allowed(cfg, c.file));
         f.aiChanges = changed;
