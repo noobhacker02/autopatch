@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import { sh, http, sleep, listFiles, matchGlob } from '../util.mjs';
 import { runPages, runFlows, runProbes } from '../httpchecks.mjs';
 import { RISKY } from '../release-check.mjs';
-import npmAdapter from './npm.mjs';
+import npmAdapter, { installFlags } from './npm.mjs';
 
 const KEEP_OUT = ['.next', '.git', '.autopatch'];
 const INTEGRITY = ['eval', 'new Function', 'child_process / shell', 'remote fetch'];
@@ -117,7 +117,7 @@ export const nextjsAdapter = {
     if (r.code !== 0) throw new Error(`copy to staging failed: ${r.err.slice(-300)}`);
     for (const k of KEEP_OUT) fs.rmSync(path.join(to, k), { recursive: true, force: true });
     if (!fs.existsSync(path.join(to, 'node_modules')) && fs.existsSync(path.join(to, 'package-lock.json'))) {
-      const n = sh('npm', ['ci', '--no-audit', '--no-fund'], { cwd: to, timeout: 15 * 60e3 });
+      const n = sh('npm', ['ci', ...installFlags(ctx.cfg)], { cwd: to, timeout: 15 * 60e3 });
       if (n.code !== 0) throw new Error(`npm ci failed in staging: ${n.err.slice(-500)}`);
     }
   },
@@ -203,7 +203,7 @@ export const nextjsAdapter = {
       const cur = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir }).out.trim();
       sh('git', ['checkout', '-f', orig], { cwd: dir });
       if (cur !== orig && cur.startsWith('autopatch/')) sh('git', ['branch', '-D', cur], { cwd: dir });
-      if (fs.existsSync(path.join(dir, 'package-lock.json'))) sh('npm', ['ci', '--no-audit', '--no-fund'], { cwd: dir, timeout: 15 * 60e3 });
+      if (fs.existsSync(path.join(dir, 'package-lock.json'))) sh('npm', ['ci', ...installFlags(ctx.cfg)], { cwd: dir, timeout: 15 * 60e3 });
       details = `${details}; rolled back to ${orig}`;
     }
     return { ok, details };

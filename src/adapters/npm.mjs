@@ -3,8 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import semver from 'semver';
-import { sh, copyTree } from '../util.mjs';
+import { sh, copyTree, listFiles } from '../util.mjs';
 import { osvRecord, kevSet, localOsv, cvssFromVector } from '../feeds.mjs';
+
+/** Flags for every npm install/ci run on staging or the project. Dependency lifecycle scripts are OFF unless policy.allowInstallScripts. */
+export const installFlags = (cfg) => ['--no-audit', '--no-fund', ...(cfg.policy?.allowInstallScripts ? [] : ['--ignore-scripts'])];
 
 function readJson(p, d = {}) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return d; } }
 
@@ -129,13 +132,15 @@ export const npmAdapter = {
         tgz = path.join(rel, p.out.trim().split('\n').pop());
       }
       // run tar inside the target dir with a relative archive path: a drive letter ("C:") confuses GNU tar
-      sh('tar', ['xzf', path.relative(d, tgz), '-C', '.'], { cwd: d });
+      const x = sh('tar', ['xzf', path.relative(d, tgz), '-C', '.'], { cwd: d });
+      // fail closed: an archive that did not extract to a package is NOT "nothing suspicious"
+      if (x.code !== 0 || !listFiles(d).some((f) => /^([^/]+\/)?package\.json$/.test(f))) return null;
       return d;
     };
     const oldSpec = installedTarball(ctx.cfg.projectDir, f.pkg) || `${f.pkg}@${f.installed}`;
     const oldDir = unpack(oldSpec, 'old');
     const newDir = unpack(f.fix.tarball || `${f.pkg}@${f.fix.version}`, 'new');
-    if (!oldDir || !newDir) return { reason: 'could not download both versions' };
+    if (!oldDir || !newDir) return { reason: 'could not download and extract both versions' };
     const changelog = ['CHANGELOG.md', 'package/CHANGELOG.md', 'package/HISTORY.md'].map((p) => path.join(newDir, p)).find((p) => fs.existsSync(p));
     return { oldDir, newDir, notes: [f.description, changelog ? fs.readFileSync(changelog, 'utf8').slice(0, 4000) : ''].join('\n\n') };
   },
@@ -143,7 +148,7 @@ export const npmAdapter = {
   async prepareStaging(ctx, from, to) {
     copyTree(from, to, { skip: ['.git', '.next', '.autopatch'] });
     if (!fs.existsSync(path.join(to, 'node_modules')) && fs.existsSync(path.join(to, 'package-lock.json'))) {
-      const r = sh('npm', ['ci', '--no-audit', '--no-fund'], { cwd: to });
+      const r = sh('npm', ['ci', ...installFlags(ctx.cfg)], { cwd: to });
       if (r.code !== 0) throw new Error(`npm ci failed in staging: ${r.err.slice(-500)}`);
     }
   },
@@ -156,11 +161,11 @@ export const npmAdapter = {
         // transitive package (e.g. next's postcss): pin it with an npm "overrides" entry instead of adding a direct dependency
         pj.overrides = { ...(pj.overrides || {}), [a.pkg]: a.version };
         fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pj, null, 2) + '\n');
-        const r = sh('npm', ['install', '--no-audit', '--no-fund'], { cwd: dir });
+        const r = sh('npm', ['install', ...installFlags(ctx.cfg)], { cwd: dir });
         return { ok: r.code === 0, log: r.out + r.err };
       }
       const spec = a.tarball || `${a.pkg}@${a.version}`;
-      const r = sh('npm', ['install', spec, '--save-exact', '--no-audit', '--no-fund'], { cwd: dir });
+      const r = sh('npm', ['install', spec, '--save-exact', ...installFlags(ctx.cfg)], { cwd: dir });
       return { ok: r.code === 0, log: r.out + r.err };
     }
     if (a.kind === 'files') {

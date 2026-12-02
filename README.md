@@ -117,6 +117,7 @@ result is still used.
 | `ai.model` | `"haiku"` | Model alias passed to `claude -p --model` (the `--model` flag overrides) |
 | `ai.maxTurns` | `40` | Turn limit for each AI session |
 | `policy.cooldownDays` | `3` | Routine fixes younger than this wait; urgent ones skip it |
+| `policy.allowInstallScripts` | `false` | Staging and promote installs run with `--ignore-scripts`, so a dependency's install hooks never run on your machine. Set `true` to opt back in if a package needs its build step (the release check still HOLDs changed install scripts) |
 | `checks.test` | `npm test` if defined | Test command run in staging |
 | `checks.restartCheck` | `true` | For server adapters: restart and re-check |
 | `checks.pages`, `flows`, `probes` | `[]` | HTTP checks and exploit probes (server adapters) |

@@ -11,6 +11,7 @@ export const DEFAULTS = {
   ai: { enabled: true, provider: 'claude-cli', model: 'haiku', maxTurns: 40 },
   policy: {
     cooldownDays: 3,            // routine fixes younger than this wait (supply-chain safety); urgent ones skip it
+    allowInstallScripts: false, // true = let dependency preinstall/install/postinstall scripts run during staging installs (off by default)
     smallestFix: true,          // pick the smallest version that clears ALL known advisories for the package
   },
   checks: {

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decideLane, sevRank } from './policy.mjs';
-import { releaseCheck } from './release-check.mjs';
+import { checkRelease } from './release-check.mjs';
 import { assessChanges } from './sensitive.mjs';
 import { runGate, baseline } from './gate.mjs';
 import { runAgent, repairPrompt, hotfixPrompt } from './ai.mjs';
@@ -74,8 +74,8 @@ export async function run({ cfg, adapter, mode = 'scan', approve = [], workDir, 
       if (f.fix) {
         const rel = await adapter.fetchRelease(ctx, f);
         notes = rel.notes || '';
-        f.releaseCheck = rel.oldDir && rel.newDir ? releaseCheck(rel.oldDir, rel.newDir) : { suspicious: false, findings: [], skipped: rel.reason || 'release not available for inspection' };
-        if (f.releaseCheck.suspicious) { done('HELD: fix release looks malicious; human alerted', { status: 'held' }); continue; }
+        f.releaseCheck = checkRelease(rel); // fails closed: a release we could not inspect is held
+        if (f.releaseCheck.suspicious) { done(`HELD: fix release looks malicious or could not be inspected; human alerted (${f.releaseCheck.findings.join('; ').slice(0, 300)})`, { status: 'held' }); continue; }
         if (f.policy.cooldown) { done(`HELD: ${f.policy.flags.join('; ')}`, { status: 'held' }); continue; }
       } else if (!cfg.ai.enabled) {
         done('NEEDS HUMAN: no fixed version and AI is disabled (consider a WAF/virtual patch or removing the component)', { status: 'needs-human' });

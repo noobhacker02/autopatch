@@ -41,19 +41,41 @@ function perFile(dir) {
   return out;
 }
 
+function pkgJson(dir) {
+  const pj = listFiles(dir).find((f) => f === 'package.json' || (f.endsWith('/package.json') && f.split('/').length === 2));
+  if (!pj) return {};
+  try { return JSON.parse(fs.readFileSync(path.join(dir, pj), 'utf8')); } catch { return {}; }
+}
+
 function scripts(dir) {
   const pj = listFiles(dir).find((f) => f === 'package.json' || (f.endsWith('/package.json') && f.split('/').length === 2));
   if (!pj) return {};
   try { return JSON.parse(fs.readFileSync(path.join(dir, pj), 'utf8')).scripts || {}; } catch { return {}; }
 }
 
+/** Fail-closed wrapper for adapter.fetchRelease() results: a release we could not read is HELD, never skipped. */
+export function checkRelease(rel) {
+  if (!rel?.oldDir || !rel?.newDir) return { suspicious: true, findings: [`release could not be fetched or extracted for inspection (${rel?.reason || 'unknown reason'})`], warnings: [] };
+  return releaseCheck(rel.oldDir, rel.newDir);
+}
+
 export function releaseCheck(oldDir, newDir) {
+  const unreadable = [['old', oldDir], ['new', newDir]].filter(([, d]) => !listFiles(d).length).map(([k]) => `${k} release has no readable files (extraction failed?)`);
+  if (unreadable.length) return { suspicious: true, findings: unreadable, warnings: [] };
   const a = perFile(oldDir), b = perFile(newDir);
   const oldTotal = [...a.values()].reduce((n, c) => n + Object.values(c).reduce((x, y) => x + y, 0), 0);
   const large = oldTotal >= LARGE;
   const findings = [], warnings = [];
   const sa = scripts(oldDir), sb = scripts(newDir);
   for (const k of INSTALL_SCRIPTS) if (sb[k] && sb[k] !== sa[k]) findings.push(`${k} script: ${sb[k]}`);
+  // binding.gyp makes npm run node-gyp at install time (an implicit install script)
+  const gyp = (d) => listFiles(d).some((f) => /(^|\/)binding\.gyp$/.test(f));
+  if (gyp(newDir) && !gyp(oldDir)) findings.push('binding.gyp added (implicit node-gyp install step)');
+  const da = pkgJson(oldDir), db = pkgJson(newDir);
+  for (const k of ['dependencies', 'optionalDependencies']) {
+    const added = Object.keys(db[k] || {}).filter((n) => !(n in (da[k] || {})));
+    if (added.length) warnings.push(`new ${k}: ${added.join(', ')}`);
+  }
   for (const [file, cnt] of b) {
     const prev = a.get(file) || {};
     const added = RISKY.map(([k]) => k).filter((k) => cnt[k] > (prev[k] || 0));
