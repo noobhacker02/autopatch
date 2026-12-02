@@ -4,11 +4,15 @@
 //              expect: { status: [..], includes, notIncludes, minCount: { text, n } } }]
 //           phase: "any" (default) | "before-restart" | "after-restart"
 //           saveCookie/useCookie let a flow log in before a restart and prove the session survives it.
-//   probes: [{ finding, script }]  script: node <script> <baseUrl>  -> exit 0 = STILL VULNERABLE, exit 1 = blocked
+//   probes: [{ finding, script }]  script: node <script> <baseUrl>  -> exit 0 = STILL VULNERABLE, exit 42 = BLOCKED.
+//           Any other exit code (a crash exits 1, connection refused, syntax error...) is a probe ERROR and fails the check.
 import path from 'node:path';
 import { http, sh } from './util.mjs';
 
 const ERROR_TEXT = [/critical error/i, /Fatal error/, /Parse error/, /Internal Server Error/, /Application error: a (server|client)-side exception/];
+
+/** The one exit code a probe uses to say "the exploit was attempted and the fix blocked it". */
+export const PROBE_BLOCKED = 42;
 
 export async function runPages(base, pages) {
   const out = [];
@@ -51,7 +55,7 @@ export function runProbes(base, probes, projectDir, findingKeys) {
   for (const p of probes.filter((p) => !findingKeys || findingKeys.includes(p.finding))) {
     const r = sh(process.execPath, [path.resolve(projectDir, p.script), base], { timeout: 60000 });
     const vulnerable = r.code === 0;
-    out.push({ name: `exploit blocked: ${p.finding}`, pass: r.code === 1, detail: vulnerable ? 'probe still works' : r.code === 1 ? 'blocked' : `probe error (exit ${r.code}): ${(r.err || '').slice(-200)}` });
+    out.push({ name: `exploit blocked: ${p.finding}`, pass: r.code === PROBE_BLOCKED, detail: vulnerable ? 'probe still works' : r.code === PROBE_BLOCKED ? 'blocked' : `probe error (exit ${r.code}, only ${PROBE_BLOCKED} means blocked): ${(r.err || '').slice(-200)}` });
   }
   return out;
 }

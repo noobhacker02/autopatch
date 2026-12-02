@@ -58,6 +58,8 @@ sites should take a backup first.
 ## Check
 
 `{ name, pass, detail }`. Names must be stable between runs (the gate compares against a baseline by name).
+Probe scripts exit 0 when the exploit still works and 42 (`PROBE_BLOCKED`) when it is blocked; any other code is a probe error and fails the check.
+
 Use `src/httpchecks.mjs` for pages, flows and probes (`runPages`, `runFlows`, `runProbes`). Respect `phase`:
 flows with `phase: 'before-restart'` / `'after-restart'` run only in that phase, and `jar` carries cookies
 between them. Include integrity checks: third-party code untouched, no new admin accounts, config files

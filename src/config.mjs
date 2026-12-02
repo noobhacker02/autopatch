@@ -7,7 +7,8 @@ export const DEFAULTS = {
   // Where the AI may create or edit files (site-owned code). Everything else is off limits.
   ownedPaths: ['src/**'],
   // Never editable by the AI, whatever ownedPaths says.
-  protectedPaths: ['package.json', 'package-lock.json', 'test/**', 'tests/**', '**/*.test.*', '.github/**', '.env', '.env.*'],
+  protectedPaths: ['package.json', 'package-lock.json', 'test/**', 'tests/**', '**/*.test.*', '**/*.spec.*', '**/__tests__/**', '.github/**', '**/.env', '**/.env.*'],
+  // (a protectedPaths list in the project config or overrides is ADDED to these, never a replacement)
   ai: { enabled: true, provider: 'claude-cli', model: 'haiku', maxTurns: 40 },
   policy: {
     cooldownDays: 3,            // routine fixes younger than this wait (supply-chain safety); urgent ones skip it
@@ -37,6 +38,7 @@ export function loadConfig(dir, overrides = {}) {
   const file = path.join(dir, 'autopatch.config.json');
   const user = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const cfg = merge(merge(DEFAULTS, user), overrides);
+  cfg.protectedPaths = [...new Set([...DEFAULTS.protectedPaths, ...(user.protectedPaths || []), ...(overrides.protectedPaths || [])])];
   cfg.projectDir = path.resolve(dir);
   return cfg;
 }

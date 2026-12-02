@@ -191,3 +191,38 @@ test('sensitive scan sees an added line whose content starts with "++" (not mist
   // real file headers are still not scanned as content
   assert.equal(assessChanges('--- a/src/eval(x).js\n+++ b/src/eval(x).js\n@@ -1 +1 @@\n-a\n+b\n').humanApprovalRequired, false);
 });
+
+// ---- 6. gate false passes ------------------------------------------------------------------------------------------
+import { runProbes, PROBE_BLOCKED } from '../src/httpchecks.mjs';
+import { loadConfig } from '../src/config.mjs';
+import { matchGlob } from '../src/util.mjs';
+
+test('probe that crashes does not count as "exploit blocked"; only the documented exit code does', () => {
+  const dir = tmp();
+  const probe = (name, code) => { fs.writeFileSync(path.join(dir, name), code); return { finding: name, script: name }; };
+  const probes = [probe('crash', 'throw new Error("connection refused")'), probe('exit1', 'process.exit(1)'), probe('blocked', `process.exit(${PROBE_BLOCKED})`), probe('vuln', 'process.exit(0)')];
+  const res = Object.fromEntries(runProbes('http://127.0.0.1:1', probes, dir).map((c) => [c.name.replace('exploit blocked: ', ''), c]));
+  assert.equal(res.blocked.pass, true);
+  assert.equal(res.crash.pass, false);
+  assert.match(res.crash.detail, /probe error/);
+  assert.equal(res.exit1.pass, false);
+  assert.equal(res.vuln.pass, false);
+  assert.equal(PROBE_BLOCKED, 42);
+});
+
+test('user protectedPaths ADD to the defaults instead of replacing them', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'autopatch.config.json'), JSON.stringify({ protectedPaths: ['secrets/**'] }));
+  const cfg = loadConfig(dir, {});
+  for (const g of ['secrets/**', 'package.json', 'package-lock.json', '.github/**']) assert.ok(cfg.protectedPaths.includes(g), g);
+  assert.equal(cfg.protectedPaths.filter((g) => g === 'package.json').length, 1);
+});
+
+test('default protected paths cover spec files, __tests__ and .env at any depth (including the root)', () => {
+  const prot = (f) => DEFAULTS.protectedPaths.some((g) => matchGlob(f, g));
+  for (const f of ['src/a.spec.js', 'src/a.spec.ts', 'src/__tests__/a.js', 'src/deep/er/__tests__/a.js', '__tests__/a.js', 'src/.env', '.env', 'src/x/.env.local', 'app.test.js', 'src/a.test.js', 'a.spec.js', 'test/x.js', 'package.json']) assert.ok(prot(f), `${f} should be protected`);
+  for (const f of ['src/app.js', 'src/environment.js', 'src/contest.js']) assert.ok(!prot(f), `${f} should NOT be protected`);
+  assert.ok(matchGlob('x/y.js', '**/y.js'));
+  assert.ok(matchGlob('y.js', '**/y.js'));
+  assert.ok(!matchGlob('xy.js', '**/y.js'));
+});

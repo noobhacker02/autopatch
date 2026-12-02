@@ -114,7 +114,7 @@ result is still used.
 |---|---|---|
 | `adapter` | `"npm"` | `npm`, `nextjs` (Linux only) or `wordpress` (Linux/macOS only) |
 | `ownedPaths` | `["src/**"]` | The only files the AI may create or edit |
-| `protectedPaths` | `package.json`, lockfile, tests, `.github/**`, `.env*` | Never editable by the AI |
+| `protectedPaths` | `package.json`, lockfile, `test/**`, `**/*.test.*`, `**/*.spec.*`, `**/__tests__/**`, `.github/**`, `**/.env*` | Never editable by the AI. Your list is ADDED to these defaults, never a replacement |
 | `ai.enabled` | `true` | Set `false` (or pass `--no-ai`) to run with no model |
 | `ai.model` | `"haiku"` | Model alias passed to `claude -p --model` (the `--model` flag overrides) |
 | `ai.maxTurns` | `40` | Turn limit for each AI session |
@@ -122,7 +122,7 @@ result is still used.
 | `policy.allowInstallScripts` | `false` | Staging and promote installs run with `--ignore-scripts`, so a dependency's install hooks never run on your machine. Set `true` to opt back in if a package needs its build step (the release check still HOLDs changed install scripts) |
 | `checks.test` | `npm test` if defined | Test command run in staging |
 | `checks.restartCheck` | `true` | For server adapters: restart and re-check |
-| `checks.pages`, `flows`, `probes` | `[]` | HTTP checks and exploit probes (server adapters) |
+| `checks.pages`, `flows`, `probes` | `[]` | HTTP checks and exploit probes (server adapters). A probe runs `node <script> <baseUrl>`: exit `0` = still vulnerable, exit **`42`** = blocked; any other exit code (a crash exits 1) is a probe error and FAILS the check |
 | `sensitive.extraPatterns` | `[]` | Extra regexes that force human approval for AI changes |
 | `feeds.local` | `[]` | Local OSV JSON files, for private packages |
 

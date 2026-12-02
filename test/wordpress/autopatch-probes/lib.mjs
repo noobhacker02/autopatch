@@ -12,4 +12,4 @@ export async function post(path, form) {
   const r = await fetch(new URL(path, base), { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() });
   return r.text();
 }
-export const vulnerable = () => process.exit(0), blocked = () => process.exit(1);
+export const vulnerable = () => process.exit(0), blocked = () => process.exit(42); // 42 = blocked; 0 = vulnerable; anything else = probe error

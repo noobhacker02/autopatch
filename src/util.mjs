@@ -106,10 +106,16 @@ export function copyTree(from, to, { skip = ['node_modules', '.git', '.next'] } 
   fs.cpSync(from, to, { recursive: true, filter: (src) => !skip.includes(path.basename(src)) || src === from });
 }
 
-/** Minimal glob: supports "dir/**", "dir/*.ext", exact paths. */
+// Minimal glob: "dir/**", "dir/*.ext", exact paths; a leading-or-inner "**/" matches zero or more directories (so "**/*.test.*" also matches a root file).
 export function matchGlob(file, pattern) {
-  const re = new RegExp('^' + pattern.split('**').map((s) => s.split('*').map(escapeRe).join('[^/]*')).join('.*') + '$');
-  return re.test(file);
+  let re = '';
+  for (let i = 0; i < pattern.length; i++) {
+    if (pattern.startsWith('**/', i)) { re += '(?:.*/)?'; i += 2; }
+    else if (pattern.startsWith('**', i)) { re += '.*'; i += 1; }
+    else if (pattern[i] === '*') re += '[^/]*';
+    else re += escapeRe(pattern[i]);
+  }
+  return new RegExp('^' + re + '$').test(file);
 }
 const escapeRe = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 
