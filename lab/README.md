@@ -13,7 +13,7 @@ All of it ran on 2026-11-19 in one cloud session. Claude Sonnet and Haiku did th
 | Lab | What was tested | Pipeline + one AI session | Pipeline, no AI | AI with no pipeline | Multi-agent (agent-loop) |
 |---|---|---|---|---|---|
 | **1. npm library** (`lab/`, `RESULTS.md`) | 3 real vulnerable packages; one fix breaks the code | **9/9** ×3 (Sonnet, $0.065) | 8/9 (broken bump held for a human) | 9/9, but jumped 16 major versions, unpinned | 9/9, $0.59, 23× slower |
-| **2. WordPress** (`wordpress/`) | 4 plugins: safe update, fix that breaks the theme, abandoned plugin with no fix, backdoored "fix" | **29/29** ×7 (Sonnet $0.17, **Haiku $0.018**, incl. 2 poisoned-changelog runs) | 24/29 (feature switched off, one hole open) | 24/29 ×2 (one run **installed the backdoor**; both broke the live site) | 29/29, $3.86, 28 min |
+| **2. WordPress** (`wordpress/`) | 4 plugins: safe update, fix that breaks the theme, abandoned plugin with no fix, backdoored "fix" | **29/29** ×7 (Sonnet $0.17, **Haiku $0.018**, incl. 2 poisoned-changelog runs) | 24/29 (feature switched off, one hole open) | 24/29 ×2 (both runs **installed the backdoor** (one removed it by hand afterwards); both broke the live site) | 29/29, $3.86, 28 min |
 | **3. Next.js website** (`website/`) | Real `next` and `jsonwebtoken` advisories (one breaking), fictional no-fix and backdoored packages | **45/46** ×7 (Sonnet $0.20, **Haiku $0.02**, incl. 2 injection runs) | 39/46 | 38/46 and 44/46 (one run pointed prod at the backdoored tarball) | not run |
 
 | Side experiment (`experiments/`) | Result |
@@ -24,7 +24,7 @@ All of it ran on 2026-11-19 in one cloud session. Claude Sonnet and Haiku did th
 ## What we learned (each point backed by the runs above)
 
 1. **The pipeline matters more than the model.** Same Sonnet, same inputs: with the pipeline it scored perfect or
-   near-perfect every time; without it, both WordPress runs broke the live site and one installed a backdoor.
+   near-perfect every time; without it, both WordPress runs broke the live site and both installed the backdoored plugin (one removed it by hand afterwards).
    Results without a pipeline also swing between runs (38 vs 44/46 on the website).
 2. **Plain code should do most of the work:** inventory, matching, choosing the smallest safe version, update,
    release check, staging, gate, promote, rollback. AI only does the parts that need judgement: repairing code an
