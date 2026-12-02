@@ -261,3 +261,31 @@ test('release check HOLDs when a release package.json is unparseable (no silent 
   assert.equal(releaseCheck(bad, ok).suspicious, true);
   assert.match(releaseCheck(ok, bad).findings.join(), /package\.json/);
 });
+
+test('promote: a thrown error during replay still rolls back and returns a failure (never throws, never leaves the branch)', async () => {
+  const dir = gitProject();
+  fs.mkdirSync(path.join(dir, 'package-lock.json')); // copyFileSync onto a directory throws EISDIR
+  const staging = tmp('ap-staged-');
+  fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ name: 'proj', version: '1.0.0', scripts: { test: 'node -e 0' } }));
+  fs.writeFileSync(path.join(staging, 'package-lock.json'), '{}');
+  const r = await withEnv(identity, () => npmAdapter.promote({ cfg: { ...DEFAULTS, projectDir: dir }, workDir: tmp(), log: { info() {} } }, [filesAction], { stagingDir: staging }));
+  assert.equal(r.ok, false);
+  assert.match(r.details, /rolled back/);
+  assert.equal(gitIn(dir, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim(), 'main');
+  assert.deepEqual(branches(dir), ['main']);
+});
+
+test('promote: a file-only change does not run npm ci when the tested manifest + lockfile equal the project\'s', async () => {
+  const dir = gitProject();
+  // a lockfile npm ci cannot satisfy offline: if promote reinstalled, it would fail
+  const pj = { name: 'proj', version: '0.9.0', scripts: { test: 'node -e 0' }, dependencies: { zzz: '1.0.0' } };
+  const lock = { name: 'proj', version: '0.9.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'proj', version: '0.9.0', dependencies: { zzz: '1.0.0' } }, 'node_modules/zzz': { version: '1.0.0', resolved: 'http://127.0.0.1:1/zzz.tgz', integrity: 'sha512-AAAA' } } };
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pj));
+  fs.writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify(lock));
+  gitIn(dir, 'add', '-A'); gitIn(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'deps');
+  const staging = tmp('ap-staged-');
+  fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify(pj));
+  fs.writeFileSync(path.join(staging, 'package-lock.json'), JSON.stringify(lock));
+  const r = await withEnv(identity, () => npmAdapter.promote({ cfg: { ...DEFAULTS, projectDir: dir }, workDir: tmp(), log: { info() {} } }, [filesAction], { stagingDir: staging }));
+  assert.equal(r.ok, true, r.details);
+});

@@ -201,10 +201,12 @@ export const nextjsAdapter = {
     if (!ok && isGit) {
       // roll back: leave the project on its original branch and drop the failed autopatch branch
       const cur = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir }).out.trim();
-      sh('git', ['checkout', '-f', orig], { cwd: dir });
-      if (cur !== orig && cur.startsWith('autopatch/')) sh('git', ['branch', '-D', cur], { cwd: dir });
-      if (fs.existsSync(path.join(dir, 'package-lock.json'))) sh('npm', ['ci', ...installFlags(ctx.cfg)], { cwd: dir, timeout: 15 * 60e3 });
-      details = `${details}; rolled back to ${orig}`;
+      const bad = [];
+      const co = sh('git', ['checkout', '-f', orig], { cwd: dir });
+      if (co.code !== 0) bad.push('checkout');
+      if (cur !== orig && cur.startsWith('autopatch/')) { const del = sh('git', ['branch', '-D', cur], { cwd: dir }); if (del.code !== 0) bad.push('branch delete'); }
+      if (fs.existsSync(path.join(dir, 'package-lock.json'))) { const ci = sh('npm', ['ci', ...installFlags(ctx.cfg)], { cwd: dir, timeout: 15 * 60e3 }); if (ci.code !== 0) bad.push('npm ci (node_modules may be stale)'); }
+      details = bad.length ? `${details}; ROLLBACK INCOMPLETE (${bad.join(', ')} failed): check the repository state (was on ${orig}, branch ${cur})` : `${details}; rolled back to ${orig}`;
     }
     return { ok, details };
   },
