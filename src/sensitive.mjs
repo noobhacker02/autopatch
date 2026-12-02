@@ -16,9 +16,31 @@ const REVIEW = [
   ['CORS / CSP / security headers', /Access-Control-Allow|Content-Security-Policy|X-Frame-Options|cors\(/i],
 ];
 
+/**
+ * Added lines of a unified diff. Inside a hunk (counted from its @@ header) EVERY '+' line is content, even "+++i; eval(x)";
+ * only a '+++ ' file header outside a hunk is skipped. Malformed counts fail safe: extra '+' lines are still scanned.
+ */
+export function addedLines(diffText) {
+  const out = [];
+  let oldLeft = 0, newLeft = 0;
+  for (const l of diffText.split('\n')) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (l.startsWith('+')) { out.push(l.slice(1)); newLeft--; continue; }
+      if (l.startsWith('-')) { oldLeft--; continue; }
+      if (l.startsWith('\\')) continue;
+      if (l.startsWith(' ') || l === '') { oldLeft--; newLeft--; continue; }
+    }
+    const m = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(l);
+    if (m) { oldLeft = m[1] === undefined ? 1 : +m[1]; newLeft = m[2] === undefined ? 1 : +m[2]; continue; }
+    oldLeft = newLeft = 0;
+    if (l.startsWith('+') && !l.startsWith('+++ ')) out.push(l.slice(1));
+  }
+  return out;
+}
+
 /** diffText: unified diff of the AI's changes. Only added lines count. */
 export function assessChanges(diffText, extraPatterns = []) {
-  const added = diffText.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1)).join('\n');
+  const added = addedLines(diffText).join('\n');
   const human = HUMAN_REQUIRED.filter(([, re]) => re.test(added)).map(([k]) => k);
   for (const p of extraPatterns) if (new RegExp(p).test(added)) human.push(`custom pattern ${p}`);
   const review = REVIEW.filter(([, re]) => re.test(added)).map(([k]) => k);

@@ -179,3 +179,15 @@ test('promote: ships the TESTED package.json + lockfile from staging instead of 
   assert.equal(JSON.parse(gitIn(dir, 'show', `${br}:package.json`).stdout).version, '1.0.0');
   assert.ok(gitIn(dir, 'show', `${br}:src/b.js`).stdout.includes('2'));
 });
+
+// ---- 5. sensitive-change scan must not skip added lines that start with "++" ---------------------------------------
+import { assessChanges } from '../src/sensitive.mjs';
+
+test('sensitive scan sees an added line whose content starts with "++" (not mistaken for a +++ header)', () => {
+  const hunk = (added) => `--- a/src/x.js\n+++ b/src/x.js\n@@ -1 +1,2 @@\n x\n${added}\n`;
+  assert.equal(assessChanges(hunk('+++i; eval(atob(p))')).humanApprovalRequired, true);
+  assert.equal(assessChanges(hunk('+++ b/fake; eval(x)')).humanApprovalRequired, true, 'looks like a header but is inside a hunk');
+  assert.equal(assessChanges('+++i; eval(atob(p))\n').humanApprovalRequired, true, 'no header at all');
+  // real file headers are still not scanned as content
+  assert.equal(assessChanges('--- a/src/eval(x).js\n+++ b/src/eval(x).js\n@@ -1 +1 @@\n-a\n+b\n').humanApprovalRequired, false);
+});
