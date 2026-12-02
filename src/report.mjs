@@ -18,7 +18,17 @@ export function writeReports(result, dir) {
     const failed = (f.gate || []).filter((c) => !c.pass && !c.known);
     if (failed.length) L.push(`- Gate failures: ${failed.map((c) => `${c.name} (${c.detail})`).join('; ')}`);
     if (f.outcome) L.push(`- **Outcome:** ${f.outcome}`);
-    if (f.aiDiff) L.push('', '<details><summary>AI change</summary>', '', '```diff', f.aiDiff.slice(0, 20000), '```', '</details>');
+    if (f.aiDiff) {
+      const LIMIT = 20000;
+      const truncated = f.aiDiff.length > LIMIT;
+      if (truncated) { // the approval token hashes the WHOLE diff, so the whole diff must be readable somewhere
+        f.aiDiffFile = `${String(f.pkg).replace(/[^A-Za-z0-9._-]/g, '_')}-${String(f.id).replace(/[^A-Za-z0-9._-]/g, '_')}.diff`;
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, f.aiDiffFile), f.aiDiff);
+        L.push('', `**WARNING: the AI diff is TRUNCATED below (${f.aiDiff.length} chars, showing ${LIMIT}). Review the full diff: ${path.join(dir, f.aiDiffFile)} before approving.** (full diff: ${path.join(dir, f.aiDiffFile)})`);
+      }
+      L.push('', '<details><summary>AI change</summary>', '', '```diff', f.aiDiff.slice(0, LIMIT), '```', '</details>');
+    }
     L.push('');
   }
   if (result.promotion) L.push('## Promotion', '', `${result.promotion.ok ? 'Applied' : 'FAILED and rolled back'}: ${result.promotion.details || ''}`);

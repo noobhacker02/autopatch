@@ -126,7 +126,9 @@ result is still used.
 | `sensitive.extraPatterns` | `[]` | Extra regexes that force human approval for AI changes |
 | `feeds.local` | `[]` | Local OSV JSON files, for private packages |
 
-`--approve` is bound to what you reviewed: the token is a hash of the finding, the target version and the staged AI diff.
+`--approve` is bound to what you reviewed: the token is a hash of the finding, the target version, the staged AI diff, the tested `package.json` + lockfile
+(and the WordPress fix zip). If the diff is too long for the report, the full diff is written to a `.diff` file next to it and
+the report says so.
 A bare id no longer approves, and if a rerun fetches a different release or the AI writes a different patch, the token
 changes and the item waits for review again.
 
@@ -135,6 +137,10 @@ CLI flags: `--project <dir>`, `--model <alias>`, `--no-ai`, `--approve <id>:<tok
 
 ## Limitations
 
+- **The AI sandbox is not proven.** The gate check script lives outside the staging copy, is read-only and hash-checked
+  afterwards, and the pipeline always runs its own gate. But what the `claude -p` agent can reach outside the staging
+  directory depends on Claude Code's own permission policy, which this repo has not verified with a live run. Treat the
+  AI steps as running with your user's file access.
 - **Tested adapter: npm only.** Verified end to end on Windows 11 (see Quick start); CI runs the unit tests on
   Linux, macOS and Windows. The `nextjs` adapter relies on `/proc`, `cp -a` and process groups and refuses to run
   outside Linux. The `wordpress` adapter needs PHP, WP-CLI, `bash`, `unzip` and `pkill`, and refuses to run on

@@ -307,3 +307,37 @@ test('protected defaults cover .envrc and (on Windows) are case-insensitive', ()
   for (const f of ['src/.envrc', '.envrc', 'src/.env.production', 'src/.env']) assert.ok(prot(f), f);
   if (process.platform === 'win32') for (const f of ['src/.ENV', 'SRC/A.SPEC.JS', 'src/__Tests__/a.js']) assert.ok(prot(f), f);
 });
+
+import { stagedArtifactHashes } from '../src/pipeline.mjs';
+import { writeReports } from '../src/report.mjs';
+
+test('approval token also covers the tested lockfile / manifest and the WordPress fix.zip', () => {
+  const f = { id: 'GHSA-a', pkg: 'p', fix: { version: '2.0.0' }, aiDiff: '' };
+  const base = approvalToken(f);
+  assert.notEqual(approvalToken({ ...f, artifacts: { lock: 'aaa' } }), base);
+  assert.notEqual(approvalToken({ ...f, artifacts: { lock: 'aaa' } }), approvalToken({ ...f, artifacts: { lock: 'bbb' } }));
+  assert.notEqual(approvalToken({ ...f, artifacts: { zip: 'aaa' } }), approvalToken({ ...f, artifacts: { zip: 'bbb' } }));
+  const d = tmp(), z = path.join(tmp(), 'f.zip');
+  fs.writeFileSync(path.join(d, 'package.json'), '{}'); fs.writeFileSync(path.join(d, 'package-lock.json'), '{"a":1}'); fs.writeFileSync(z, 'zipbytes');
+  const h1 = stagedArtifactHashes(d, { fix: { zip: z } });
+  fs.writeFileSync(path.join(d, 'package-lock.json'), '{"a":2}');
+  const h2 = stagedArtifactHashes(d, { fix: { zip: z } });
+  assert.ok(h1.lock && h1.zip);
+  assert.notEqual(h1.lock, h2.lock);
+  assert.equal(h1.zip, h2.zip);
+});
+
+test('report: a diff longer than the display limit is flagged TRUNCATED and the FULL diff is written to a file the report names', () => {
+  const dir = tmp();
+  const big = '--- a/x\n+++ b/x\n@@ -1 +1 @@\n' + '+line\n'.repeat(10000) + '+LAST_LINE_MARK\n';
+  const f = { pkg: 'p', installed: '1', id: 'GHSA-a', title: 't', policy: { lane: 'routine', reasons: [] }, aiDiff: big, outcome: 'STAGED' };
+  const md = fs.readFileSync(writeReports({ mode: 'stage', findings: [f], accepted: [] }, dir), 'utf8');
+  assert.match(md, /TRUNCATED/);
+  const m = /full diff: (\S+\.diff)/.exec(md);
+  assert.ok(m, 'report must reference the diff file');
+  assert.equal(fs.readFileSync(path.join(dir, path.basename(m[1])), 'utf8'), big);
+  assert.ok(!md.includes('LAST_LINE_MARK'));
+  // small diffs are shown whole, no truncation notice
+  const md2 = fs.readFileSync(writeReports({ mode: 'stage', findings: [{ ...f, aiDiff: '--- a/x\n+++ b/x\n' }], accepted: [] }, tmp()), 'utf8');
+  assert.ok(!/TRUNCATED/.test(md2));
+});

@@ -16,8 +16,14 @@ const DIFF_IGNORE = ['node_modules', '.git', '.next', '.autopatch', 'debug.log']
 
 // --approve takes <id|pkg>:<token>. The token hashes the finding, target version and the staged AI diff, so an approval only
 // covers what the reviewer saw (a rerun that fetches another release or regenerates a different patch needs a new approval).
+// It also covers the hashes of the tested package.json + lockfile and (WordPress) the fix zip, so a different resolution needs a new approval.
 export function approvalToken(f) {
-  return sha256(JSON.stringify([f.id, f.pkg, f.fix?.version ?? null, f.fix?.tarball ?? null, f.aiDiff || ''])).slice(0, 12);
+  return sha256(JSON.stringify([f.id, f.pkg, f.fix?.version ?? null, f.fix?.tarball ?? null, f.aiDiff || '', f.artifacts?.manifest ?? null, f.artifacts?.lock ?? null, f.artifacts?.zip ?? null])).slice(0, 12);
+}
+
+const fileHash = (p) => { try { return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'); } catch { return null; } };
+export function stagedArtifactHashes(dir, f) {
+  return { manifest: fileHash(path.join(dir, 'package.json')), lock: fileHash(path.join(dir, 'package-lock.json')), zip: f.fix?.zip ? fileHash(f.fix.zip) : null };
 }
 export const isApproved = (f, approve) => approve.some((a) => a === `${f.id}:${approvalToken(f)}` || a === `${f.pkg}:${approvalToken(f)}`);
 
@@ -130,6 +136,7 @@ export async function run({ cfg, adapter, mode = 'scan', approve = [], workDir, 
       if (!actions.length) { done('NOT STAGED: nothing changed', { status: 'failed' }); continue; }
       // Major upgrades always wait for a human, even when every check passes (the Next.js run once jumped 14 -> 15).
       const needsHuman = f.sensitive?.humanApprovalRequired || f.fix?.major;
+      f.artifacts = stagedArtifactHashes(next, f);
       const approved = isApproved(f, approve);
       if (needsHuman && !approved) {
         done(`STAGED, NEEDS HUMAN APPROVAL: ${[...(f.sensitive?.reasons || []), f.fix?.major ? `major upgrade ${f.installed} -> ${f.fix.version}${f.ai ? ' with AI code changes' : ''}` : null].filter(Boolean).join('; ')} (after reviewing the staged change, rerun with --approve ${f.id}:${approvalToken(f)})`, { status: 'needs-approval', actions });
